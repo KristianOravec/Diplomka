@@ -1,0 +1,38 @@
+História: a=0.452290717543924, b=21207.345530338345, O_hist=77
+  live 100/1000
+  live 200/1000
+  live 300/1000
+  live 400/1000
+  live 500/1000
+  live 600/1000
+  live 700/1000
+  live 800/1000
+  live 900/1000
+  live 1000/1000
+  hybrid 100/1000
+Oh snap! The loop limit has been reached, which probably means that the ideal budget is more than 2000 steps! (which is weird)
+  hybrid 200/1000
+  hybrid 300/1000
+  hybrid 400/1000
+  hybrid 500/1000
+  hybrid 600/1000
+  hybrid 700/1000
+  hybrid 800/1000
+  hybrid 900/1000
+  hybrid 1000/1000
+  hist 100/1000
+  hist 200/1000
+  hist 300/1000
+  hist 400/1000
+  hist 500/1000
+  hist 600/1000
+  hist 700/1000
+  hist 800/1000
+  hist 900/1000
+  hist 1000/1000
+
+režim     rovnaký stop  stop C  stop Py  ideál  horšie C  horšie Py
+live          445 z 1000     17       18     69     18.0%      17.6%
+hybrid        756 z 999      59       59     59      6.0%       6.0%
+hist          546 z 1000     72       77     69      6.9%       6.7%
+Python nezastavil do 300 (jardove):  {'live': 0, 'hybrid': 1, 'hist': 0}

@@ -56,12 +56,13 @@ struct KernelHandle {
 
     /* state */
     double best_configs[CURVE_LIMIT_MAX]; /* best-so-far kernel time per step (fit input) */
-    uint64_t best_len;
+    uint64_t best_len;           /* points in best_configs (= steps so far, capped at CURVE_LIMIT_MAX) */
     double best_config;          /* best kernel time so far */
     double avg_runtime;          /* mean kernel time, unused (C8) */
     double avg_total_runtime;    /* mean total time = step cost */
     uint64_t step;               /* index of the last push (0-based) */
     int seeded;                  /* first push received */
+    uint64_t best_step;          /* step of the last new best (0 = the seed) */
 
     /* stop rule: counts down each step, reset on a new best, shrunk when the
      * estimate is smaller; STOP once it reaches 0 */
@@ -94,12 +95,15 @@ static uint64_t tuner_local_budget(uint64_t current, uint64_t total,
     double a, b, c;
     curve_fit((double *)x, best_cfg, best_len, fit_start, &a, &b, &c, hist_a,
               hist_b);
-    uint64_t best_budget =
-        minimize_total_runtime_tuner(a, b, c, current, total, step_cost);
-    uint64_t ib = (uint64_t)(best_budget + 0.5);
-    return (curve_eval((double)current + ib, a, b, c) < best_cfg[best_len - 1])
-               ? ib
-               : 0;
+    uint64_t ib = minimize_total_runtime_tuner(a, b, c, current, total, step_cost);
+
+    double pred = curve_eval((double)current + ib, a, b, c);   /* predicted best after ib more steps */
+    double best = best_cfg[best_len - 1];                        /* current best */
+    TUNER_DBG("fit", "  step=%llu a=%.3f b=%.1f c=%.1f best=%.1f x=%llu pred=%.1f -> %s",
+              (unsigned long long)current, a, b, c, best,
+              (unsigned long long)ib, pred, pred < best ? "keep" : "0");
+
+    return (pred < best) ? ib : 0;   /* only worth it if the curve predicts improvement */
 }
 
 static uint64_t blend_with_history(uint64_t live_estimate, uint64_t step,
@@ -169,6 +173,7 @@ KernelHandle *initiate_kernel(const KernelConfig *cfg, const char *debug_name,
 
     if (cfg->mode == TUNER_MODE_HISTORICAL) {
         /* k == 0: frozen curve parameters a, b. */
+        /* Fit the old GPU's curve, by precomputed cache or fit now (get_regression_params) */
         double cache_a = 0, cache_b = 0;
         if (hist_cache_lookup_regression(
                 cfg->hist_HW, cfg->file_name, cfg->total_kernel_runs,
@@ -177,18 +182,16 @@ KernelHandle *initiate_kernel(const KernelConfig *cfg, const char *debug_name,
             handle->hist_b = cache_b;
             TUNER_DBG(handle->debug_name, "hist a,b from CACHE: a=%.4f b=%.4f", cache_a, cache_b);
         } else {
+
             CurveParams cp;
             get_regression_params(cfg->hist_HW, cfg->file_name,
                                   cfg->total_kernel_runs, cfg->fit_start,
                                   cfg->hist_number_of_tests, &cp);
             handle->hist_a = cp.a;
-            handle->hist_b = cp.b;
+            handle->hist_b = cp.b; /* cp.c dropped: that's the old GPU's floor, not ours */
             TUNER_DBG(handle->debug_name,
                       "hist a,b COMPUTED (cache miss): a=%.4f b=%.4f", cp.a, cp.b);
         }
-        /* cp.c / the fitted c is discarded either way: it describes the
-         * HISTORICAL hardware's floor. c is refit live on this kernel's own
-         * samples every step (curve_fit frozen-curve mode). */
     } else if (cfg->mode == TUNER_MODE_HYBRID) {
         /* 0 < k < 1: historical optimum O_hist, the blending backstop. */
         uint64_t o_hist = 0;
@@ -238,6 +241,7 @@ void reset_kernel(KernelHandle *handle) {
     handle->avg_total_runtime = 0.0;
     handle->step = 0;
     handle->seeded = 0;
+    handle->best_step = 0;
     /* budget starts at the max steps we could ever take (Python: max_steps),
      * = min(total_kernel_runs, CURVE_LIMIT_MAX) in the live setting. */
     handle->budget = (handle->total_kernel_runs < CURVE_LIMIT_MAX) ? handle->total_kernel_runs
@@ -249,6 +253,42 @@ void set_total_runs(KernelHandle *handle, uint64_t total_kernel_runs) {
     if (handle)
         handle->total_kernel_runs = total_kernel_runs;
     /* NOTE: in HYBRID mode this does not recompute O_hist (see header note). */
+}
+
+/* Off = Jarda's order (estimate first, then add this step's best).
+ * On  = add this step's best first, so a new best re-commits to an estimate that includes it. */
+#ifndef TUNER_FIX_RECOMMIT
+#define TUNER_FIX_RECOMMIT 0
+#endif
+
+/* remember the best, and add it to the curve the fit uses */
+static void record_best(KernelHandle *handle, double kernel_time_us, bool found_faster_kernel) {
+    if (found_faster_kernel) {
+        handle->best_config = kernel_time_us;
+        handle->best_step = handle->step;
+    }
+    if (handle->best_len < CURVE_LIMIT_MAX)
+        handle->best_configs[handle->best_len++] = handle->best_config;
+}
+
+
+/* Off = Jarda's rule: an estimate of 0 from a flat fit window stops tuning.
+ * On  = a flat window only counts as "converged" once the flat stretch is as long as
+ *       it took to find the best; before that it is just random search between lucky draws. */
+#ifndef TUNER_FLAT_GUARD
+#define TUNER_FLAT_GUARD 0
+#endif
+
+/* best-so-far never rises, so the window is flat exactly when its first and last point match */
+static bool fit_window_flat(const KernelHandle *handle) {
+    return handle->best_configs[handle->fit_start] ==
+           handle->best_configs[handle->best_len - 1];
+}
+
+/* random search: a best found after k steps survives another ~k steps by chance (~50 %),
+ * so a flat stretch only means "converged" once it is at least that long */
+static bool flat_long_enough(const KernelHandle *handle, uint64_t step) {
+    return step - handle->best_step >= handle->best_step + 1;
 }
 
 void push_result(KernelHandle *handle, double kernel_time_us, double total_time_us) {
@@ -264,10 +304,11 @@ void push_result(KernelHandle *handle, double kernel_time_us, double total_time_
         handle->best_len = 1; // curve has 1 point
         handle->step = 0; // this was step 0
         handle->seeded = 1; // from now on we're "running"
+        handle->best_step = 0;
         TUNER_DBG(handle->debug_name,
                   "push step=0 (seed) kernel=%.1f total=%.1f budget=%llu",
                   kernel_time_us, total_time_us, (unsigned long long)handle->budget);
-        return; // no budget decision on step 0s
+        return; // no budget decision on step 0
     }
 
     uint64_t i = handle->step + 1;
@@ -287,9 +328,19 @@ void push_result(KernelHandle *handle, double kernel_time_us, double total_time_
 
     bool found_faster_kernel = kernel_time_us < handle->best_config;
 
+#if TUNER_FIX_RECOMMIT
+    record_best(handle, kernel_time_us, found_faster_kernel);   /* fit sees this step too */
+#endif
+
     if (warmup_done(handle)) {
         uint64_t new_budget = estimate_budget(handle, i);
-
+#if TUNER_FLAT_GUARD
+        /* a 0 from a flat window is "no evidence yet" unless the flat stretch is long enough;
+        * a new best this step is evidence of progress, so it never counts as converged */
+        if (new_budget == 0 && fit_window_flat(handle) &&
+            (found_faster_kernel || !flat_long_enough(handle, i)))
+            new_budget = handle->budget;      /* ignore this estimate, keep counting down */
+#endif
         if (found_faster_kernel)
             handle->budget = new_budget;      /* new best -> re-commit to fresh estimate */
         else if (new_budget < handle->budget)
@@ -297,11 +348,9 @@ void push_result(KernelHandle *handle, double kernel_time_us, double total_time_
         /* else: keep counting down */
     }
 
-    /* update best-so-far (KERNEL time) + history */
-    if (found_faster_kernel)
-        handle->best_config = kernel_time_us;
-    if (handle->best_len < CURVE_LIMIT_MAX)
-        handle->best_configs[handle->best_len++] = handle->best_config;
+#if !TUNER_FIX_RECOMMIT
+    record_best(handle, kernel_time_us, found_faster_kernel);   /* Jarda's order: after the estimate */
+#endif
 
     if (handle->budget < 1) {
         if (!handle->stopped) {
@@ -326,13 +375,25 @@ uint64_t tuner_steps_taken(const KernelHandle *handle) {
 double tuner_best_so_far(const KernelHandle *handle) {
     return (handle && handle->seeded) ? handle->best_config : 0.0;
 }
+uint64_t tuner_hist_optimal_steps(const KernelHandle *handle) {
+    return handle ? handle->hist_optimal_steps : 0;
+}
+double tuner_hist_a(const KernelHandle *handle) {
+    return handle ? handle->hist_a : NO_HISTORICAL_DATA;
+}
+double tuner_hist_b(const KernelHandle *handle) {
+    return handle ? handle->hist_b : NO_HISTORICAL_DATA;
+}
+
 const char *tuner_debug_name(const KernelHandle *handle) {
     return handle ? handle->debug_name : "";
 }
 
 /* Fresh estimate of how many more steps are worth tuning, ignoring the
  * countdown and the stop latch (for overtune/undertune probes).
- * Returns 1 before enough data (warmup), 0 if no improvement is predicted. */
+ * Returns 1 before enough data (warmup), 0 if no improvement is predicted.
+ * Note: called after push_result, so it fits one point more than the decision
+ * in push_result did at the same step (that runs before appending the point). */
 uint64_t tuner_raw_recommendation(const KernelHandle *handle) {
     if (!handle || !handle->seeded)
         return 1;

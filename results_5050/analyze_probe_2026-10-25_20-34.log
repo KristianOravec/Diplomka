@@ -1,0 +1,38 @@
+sessions per mode: {'hist': 1000, 'hybrid': 1000, 'live': 1000}  not ended by budget 0: 0
+per-step overhead median over sessions: 68653 us
+history (5050, OH=68220): O_hist=77  a=0.452 b=21207
+oracle (GT): mean cost 198.4 s (average GT TS 76) | best fixed TS 104 -> 206.8 s
+
+mode               TS med   TS mean  best ms   cost s  decl fixed %    perf decline %
+live    REAL           17      22.7    22.65    228.8         10.7%             15.4%
+live    offline        17      23.5    22.63    228.7         10.6%             15.3%
+hybrid  REAL           59      70.7    20.16    208.9          1.0%              5.3%
+hybrid  offline        59      70.8    20.11    208.4          0.8%              5.1%
+hist    REAL           92      74.9    20.18    209.6          1.4%              5.6%
+hist    offline        89      74.0    20.20    209.6          1.4%              5.7%
+
+live REAL stop p10/p50/p90: [17. 17. 38.]  cost sd 30.8 s, se 0.97 s  stopped at first decision (17): 0.71
+hybrid REAL stop p10/p50/p90: [ 58.  59. 105.]  cost sd 15.3 s, se 0.48 s  stopped at first decision (17): 0.0
+hist REAL stop p10/p50/p90: [ 22.  92. 111.]  cost sd 15.0 s, se 0.47 s  stopped at first decision (17): 0.04
+live OFFL stop p10/p50/p90: [17. 17. 39.]  at 17: 0.68
+hybrid OFFL stop p10/p50/p90: [ 58.  59. 105.]  at 17: 0.0
+hist OFFL stop p10/p50/p90: [ 22.  89. 110.]  at 17: 0.04
+
+overtune probe:
+        stop_median  oracle_median  too_early  perf_decline  changed_mind  faster_after
+mode                                                                                   
+live           17.0           55.0       0.78         15.34          0.62          0.93
+hybrid         59.0           55.0       0.42          5.06          0.85          0.78
+hist           89.0           55.0       0.45          5.69          0.38          0.78
+
+median raw recommendation (more steps) at each step:
+      live  hybrid  hist
+step                    
+17     0.0    48.0  94.0
+30     1.0    30.0  80.0
+50     1.0    10.0  59.0
+100    1.0     1.0   9.0
+200    1.0     1.0   1.0
+300    1.0     1.0   1.0
+
+saved: results_5050/overtune_sessions_2026-10-25_20-42-02.csv, results_5050/overtune_advice_2026-10-25_20-42-02.csv

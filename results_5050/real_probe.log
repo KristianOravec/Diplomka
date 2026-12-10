@@ -1,0 +1,51 @@
+
+GPU (kazdy rezim na vlastnych 1000 behoch):
+rezim     stop  ideal   horsie podiel behov kde zastavil pred idealom kde po stope prisiel rychlejsi kernel kde tuner po stope chcel pokracovat (raw_est >= 2)
+live        17     69    18.0%                                  82.3%                                 93.3%                                              64.5%
+hybrid      59     59     6.0%                                  45.7%                                 79.1%                                              85.7%
+hist        72     69     6.9%                                  54.5%                                 79.2%                                              42.7%
+Replay = stop na GPU: {'live': 999, 'hybrid': 999, 'hist': 1000}
+Nezastavil v 300 krokoch: {'live': 0, 'hybrid': 0, 'hist': 0}
+Ideal presne na kroku 300: 0
+
+ulozene: results_5050/real_probe_gpu_results.csv
+  dáta live: 250/1000
+  dáta live: 500/1000
+  dáta live: 750/1000
+  dáta live: 1000/1000
+  dáta hybrid: 250/1000
+  dáta hybrid: 500/1000
+  dáta hybrid: 750/1000
+  dáta hybrid: 1000/1000
+  dáta hist: 250/1000
+  dáta hist: 500/1000
+  dáta hist: 750/1000
+  dáta hist: 1000/1000
+
+Zig-zag: horsie % (riadok = rezim, stĺpec = data)
+data    live  hybrid  hist
+mode                      
+live    18.0    16.0  16.7
+hybrid   6.4     6.0   6.1
+hist     7.0     6.4   6.9
+
+Zig-zag: median stopu (riadok = režim, stĺpec = dáta)
+data    live  hybrid  hist
+mode                      
+live    17.0    17.0  17.0
+hybrid  59.0    59.0  59.0
+hist    62.0    69.0  72.0
+
+Medián idealu pre kazde data:
+data
+live      69.0
+hybrid    59.0
+hist      69.0
+
+Vsetky data spolu (3000 behov na rezim):
+rezim     stop  ideal   horsie podiel behov kde zastavil pred idealom kde po stope prisiel rychlejsi kernel kde tuner po stope chcel pokracovat (raw_est >= 2)
+live        17     65    16.9%                                  79.4%                                 92.9%                                              62.4%
+hybrid      59     65     6.2%                                  48.5%                                 77.6%                                              86.4%
+hist        67     65     6.8%                                  52.6%                                 79.3%                                              41.9%
+
+ulozené: results_5050/real_probe_cross_results.csv

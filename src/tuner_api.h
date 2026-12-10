@@ -125,6 +125,9 @@ void reset_kernel(KernelHandle* h);
 void release_kernel(KernelHandle* h);
 
 /* ---- introspection (optional, for logging/debug) ---- */
+uint64_t tuner_hist_optimal_steps(const KernelHandle* h);   /* O_hist (hybrid), 0 otherwise */
+double   tuner_hist_a(const KernelHandle* h);               /* frozen a (hist), -1 otherwise */
+double   tuner_hist_b(const KernelHandle* h);               /* frozen b (hist), -1 otherwise */
 uint64_t tuner_steps_taken(const KernelHandle* h);   /* samples pushed so far */
 double   tuner_best_so_far(const KernelHandle* h);   /* best runtime seen */
 const char* tuner_debug_name(const KernelHandle* h); /* the debug label, or "" */
